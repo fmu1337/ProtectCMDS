@@ -9,6 +9,7 @@
 #define net_Disconnect 1
 
 #include <iostream>
+#include <ctime>
 
 #include <CDetour/detours.h>
 #include <helpers/symbolmanager.h>
@@ -294,11 +295,17 @@ bool ImplProcessMessages(CNetChan * NetChan, bf_read &buf, bool *pDropped = null
 				UTIL_Format(sCmd, sizeof(sCmd), "addip 5 %s\n", remote_address->ToString(true));
 				//cout << "Netchannel: failed reading message " << msgname << " from " << remote_address.ToString() << endl;
 				
-				if (m_MessageHandler) m_MessageHandler->ConnectionCrashed( "[ProtectCMDS] Buffer overflow in net message" );
+				if (g_bOverflowKick) {
+					if (m_MessageHandler) m_MessageHandler->ConnectionCrashed( "[ProtectCMDS] Buffer overflow in net message" );
 
-				//ConMsg(0, "buf overflow in failed reading message\n");
-				
-				gamehelpers->ServerCommand(sCmd);
+					//ConMsg(0, "buf overflow in failed reading message\n");
+
+					gamehelpers->ServerCommand(sCmd);
+				}
+				else {
+					ReportBadData(NetChan, m_MessageHandler, NETBAD_READ_FAILED, msgname);
+					if (pDropped) *pDropped = true;
+				}
 			
 				return false;
 			}
@@ -344,7 +351,15 @@ bool ImplProcessMessages(CNetChan * NetChan, bf_read &buf, bool *pDropped = null
 			//UTIL_Format(sCmd, sizeof(sCmd), "addip 5 %s\n", remote_address->ToString(true));
 			//cout << "Netchannel: unknown net message (" << cmd << ") from " << remote_address.ToString() << endl;
 			
-			if (m_MessageHandler) m_MessageHandler->ConnectionCrashed( "[ProtectCMDS] Buffer overflow in net message" );
+			if (g_bOverflowKick) {
+				if (m_MessageHandler) m_MessageHandler->ConnectionCrashed( "[ProtectCMDS] Buffer overflow in net message" );
+			}
+			else {
+				char sDetail[32];
+				UTIL_Format(sDetail, sizeof(sDetail), "unknown message %d", (int)cmd);
+				ReportBadData(NetChan, m_MessageHandler, NETBAD_UNKNOWN, sDetail);
+				if (pDropped) *pDropped = true;
+			}
 			//ConMsg(0, "buf overflow in unknown net message\n");
 			
 			//gamehelpers->ServerCommand(sCmd);
@@ -428,8 +443,16 @@ DETOUR_DECL_MEMBER1(CheckReceivingList, bool, int, nList) {
 	if (!data.filename[0])
 	{
 		bf_read buffer(data.buffer, data.bytes);
-		if (!ImplProcessMessages(pNetChan, buffer))
+		bool bDropped = false;
+		if (!ImplProcessMessages(pNetChan, buffer, &bDropped))
 		{
+			// With a kick the channel goes away. Without it a kept buffer would be parsed again on every
+			// following packet, re-running the messages in front of the bad one.
+			if (bDropped && data.buffer)
+			{
+				g_pMemAlloc->Free(data.buffer);
+				data.buffer = NULL;
+			}
 			return false;
 		}
 	}
@@ -507,7 +530,13 @@ DETOUR_DECL_MEMBER1(CheckReceivingList, bool, int, nList) {
 	return true;
 }
 
+void CGamePacketFix::SetOverflowKick(bool bKick) {
+	g_bOverflowKick = bKick;
+}
+
 void CGamePacketFix::Load() {
+	if (!g_pNetOverflowForward) g_pNetOverflowForward = forwards->CreateForward("ProtectCMDS_OnNetOverflow", ET_Ignore, 5, nullptr, Param_Cell, Param_String, Param_Cell, Param_String, Param_Cell);
+
 	/*
 		"CNetChan::ProcessMessages"
 		{
@@ -559,6 +588,11 @@ void CGamePacketFix::Load() {
 }
 
 void CGamePacketFix::Unload() {
+	if (g_pNetOverflowForward) {
+		forwards->ReleaseForward(g_pNetOverflowForward);
+		g_pNetOverflowForward = nullptr;
+	}
+
 	if (g_pProcessMessagesDetour) {
 		g_pProcessMessagesDetour->Destroy();
 		g_pProcessMessagesDetour = nullptr;
