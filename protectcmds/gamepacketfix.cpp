@@ -9,6 +9,7 @@
 #define net_Disconnect 1
 
 #include <iostream>
+#include <ctime>
 
 #include <CDetour/detours.h>
 #include <helpers/symbolmanager.h>
@@ -47,6 +48,17 @@ extern CGlobalVars* g_pGlobals;
 CDetour *g_pProcessMessagesDetour = nullptr;
 CDetour *g_pCheckReceivingListDetour = nullptr;
 CDetour *g_pSetupDetour = nullptr;
+
+// Why a packet was refused (the second argument of ProtectCMDS_OnNetOverflow)
+#define NETBAD_OVERFLOW      1
+#define NETBAD_READ_FAILED   2
+#define NETBAD_UNKNOWN       3
+#define NETBAD_REPORT_PERIOD 10
+
+static bool g_bOverflowKick = true;
+static IForward *g_pNetOverflowForward = nullptr;
+static time_t g_tLastReport[65];
+static int g_iSkippedReports[65];
 
 ConVar *net_showfragments = nullptr;
 ConVar *sv_allowupload = nullptr;
@@ -200,14 +212,53 @@ bool ProcessControlMessage( void *CNetChanThis, int cmd, bf_read &buf) {
 	return false;
 }
 
-bool ImplProcessMessages(CNetChan * NetChan, bf_read &buf) {
+// Notify mode only. The client can send bad data in every packet, so each slot reports once per period.
+static void ReportBadData(CNetChan *NetChan, INetChannelHandler *pHandler, int iReason, const char *pszDetail) {
+	if (!pHandler) return;
+
+	int iSlot = (int)(*((int*)pHandler + 3));
+	if (iSlot < 0 || iSlot > 64) return;
+
+	time_t tNow = time(nullptr);
+	if (g_tLastReport[iSlot] && tNow - g_tLastReport[iSlot] < NETBAD_REPORT_PERIOD) {
+		g_iSkippedReports[iSlot]++;
+		return;
+	}
+
+	char sIP[64];
+	UTIL_Format(sIP, sizeof(sIP), "%s", NetChan->remote_address()->ToString(true));
+
+	int iSkipped = g_iSkippedReports[iSlot];
+	g_tLastReport[iSlot] = tNow;
+	g_iSkippedReports[iSlot] = 0;
+
+	g_pSM->LogMessage(myself, "Bad net data from %s (client %d), reason %d, \"%s\": packet dropped, no kick (%d more since the last report)", sIP, iSlot + 1, iReason, pszDetail, iSkipped);
+
+	if (g_pNetOverflowForward && g_pNetOverflowForward->GetFunctionCount()) {
+		g_pNetOverflowForward->PushCell(iSlot + 1);
+		g_pNetOverflowForward->PushString(sIP);
+		g_pNetOverflowForward->PushCell(iReason);
+		g_pNetOverflowForward->PushString(pszDetail);
+		g_pNetOverflowForward->PushCell(iSkipped);
+		g_pNetOverflowForward->Execute(nullptr);
+	}
+}
+
+// pDropped is set when the data was refused in notify mode, so the caller can discard a reliable buffer
+bool ImplProcessMessages(CNetChan * NetChan, bf_read &buf, bool *pDropped = nullptr) {
 	int startbit = buf.GetNumBitsRead();
 	while ( true ) {
 		if ( buf.IsOverflowed() ) {
 			INetChannelHandler *m_MessageHandler = (reinterpret_cast<CNetChan *>(NetChan))->m_MessageHandler();	
 			//netadr_s remote_address = *(netadr_s *)( (uintptr_t)NetChan + 116 );
 			
-			if (m_MessageHandler) m_MessageHandler->ConnectionCrashed( "[ProtectCMDS] Buffer overflow in net message" );
+			if (g_bOverflowKick) {
+				if (m_MessageHandler) m_MessageHandler->ConnectionCrashed( "[ProtectCMDS] Buffer overflow in net message" );
+			}
+			else {
+				ReportBadData(NetChan, m_MessageHandler, NETBAD_OVERFLOW, "buffer overflow");
+				if (pDropped) *pDropped = true;
+			}
 
 			//ConMsg(0, "Buf overflow in buf.IsOverflowed()\n");
 			
@@ -244,11 +295,17 @@ bool ImplProcessMessages(CNetChan * NetChan, bf_read &buf) {
 				UTIL_Format(sCmd, sizeof(sCmd), "addip 5 %s\n", remote_address->ToString(true));
 				//cout << "Netchannel: failed reading message " << msgname << " from " << remote_address.ToString() << endl;
 				
-				if (m_MessageHandler) m_MessageHandler->ConnectionCrashed( "[ProtectCMDS] Buffer overflow in net message" );
+				if (g_bOverflowKick) {
+					if (m_MessageHandler) m_MessageHandler->ConnectionCrashed( "[ProtectCMDS] Buffer overflow in net message" );
 
-				//ConMsg(0, "buf overflow in failed reading message\n");
-				
-				gamehelpers->ServerCommand(sCmd);
+					//ConMsg(0, "buf overflow in failed reading message\n");
+
+					gamehelpers->ServerCommand(sCmd);
+				}
+				else {
+					ReportBadData(NetChan, m_MessageHandler, NETBAD_READ_FAILED, msgname);
+					if (pDropped) *pDropped = true;
+				}
 			
 				return false;
 			}
@@ -294,7 +351,15 @@ bool ImplProcessMessages(CNetChan * NetChan, bf_read &buf) {
 			//UTIL_Format(sCmd, sizeof(sCmd), "addip 5 %s\n", remote_address->ToString(true));
 			//cout << "Netchannel: unknown net message (" << cmd << ") from " << remote_address.ToString() << endl;
 			
-			if (m_MessageHandler) m_MessageHandler->ConnectionCrashed( "[ProtectCMDS] Buffer overflow in net message" );
+			if (g_bOverflowKick) {
+				if (m_MessageHandler) m_MessageHandler->ConnectionCrashed( "[ProtectCMDS] Buffer overflow in net message" );
+			}
+			else {
+				char sDetail[32];
+				UTIL_Format(sDetail, sizeof(sDetail), "unknown message %d", (int)cmd);
+				ReportBadData(NetChan, m_MessageHandler, NETBAD_UNKNOWN, sDetail);
+				if (pDropped) *pDropped = true;
+			}
 			//ConMsg(0, "buf overflow in unknown net message\n");
 			
 			//gamehelpers->ServerCommand(sCmd);
@@ -378,8 +443,16 @@ DETOUR_DECL_MEMBER1(CheckReceivingList, bool, int, nList) {
 	if (!data.filename[0])
 	{
 		bf_read buffer(data.buffer, data.bytes);
-		if (!ImplProcessMessages(pNetChan, buffer))
+		bool bDropped = false;
+		if (!ImplProcessMessages(pNetChan, buffer, &bDropped))
 		{
+			// With a kick the channel goes away. Without it a kept buffer would be parsed again on every
+			// following packet, re-running the messages in front of the bad one.
+			if (bDropped && data.buffer)
+			{
+				g_pMemAlloc->Free(data.buffer);
+				data.buffer = NULL;
+			}
 			return false;
 		}
 	}
@@ -457,7 +530,13 @@ DETOUR_DECL_MEMBER1(CheckReceivingList, bool, int, nList) {
 	return true;
 }
 
+void CGamePacketFix::SetOverflowKick(bool bKick) {
+	g_bOverflowKick = bKick;
+}
+
 void CGamePacketFix::Load() {
+	if (!g_pNetOverflowForward) g_pNetOverflowForward = forwards->CreateForward("ProtectCMDS_OnNetOverflow", ET_Ignore, 5, nullptr, Param_Cell, Param_String, Param_Cell, Param_String, Param_Cell);
+
 	/*
 		"CNetChan::ProcessMessages"
 		{
@@ -509,6 +588,11 @@ void CGamePacketFix::Load() {
 }
 
 void CGamePacketFix::Unload() {
+	if (g_pNetOverflowForward) {
+		forwards->ReleaseForward(g_pNetOverflowForward);
+		g_pNetOverflowForward = nullptr;
+	}
+
 	if (g_pProcessMessagesDetour) {
 		g_pProcessMessagesDetour->Destroy();
 		g_pProcessMessagesDetour = nullptr;

@@ -230,7 +230,10 @@ void CProtectCMDS::SDK_OnAllLoaded() {
 #ifdef ENGINE_CSS34
 	if (g_pSettings->GetInteger("GamePacketFix", "gamepacketfix_enable", 1)) {
 		m_pGamePacketFix = new CGamePacketFix;
-		if (m_pGamePacketFix) m_pGamePacketFix->Load();
+		if (m_pGamePacketFix) {
+			m_pGamePacketFix->SetOverflowKick(g_pSettings->GetInteger("GamePacketFix", "gamepacketfix_overflow_kick", 1) != 0);
+			m_pGamePacketFix->Load();
+		}
 		else g_pSM->LogError(myself, "GamePacketFix failed to load!");
 	}
 

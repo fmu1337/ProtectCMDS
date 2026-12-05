@@ -35,6 +35,19 @@ native float ProtectCMDS_GetAbsoluteFrameTime();
 */
 forward Action OnClientVoice(int client);
 
+/**
+ * Данные клиента не разобрались, а gamepacketfix_overflow_kick=0: пакет отброшен, игрок не кикнут (CS:S v34).
+ * Клиент в этот момент может быть еще не в игре. Не чаще раза в 10 секунд на слот.
+ * Не удаляйте клиента прямо внутри форварда (только отложенный KickClient).
+ *
+ * @param client    Индекс клиента (может быть еще не подключен до конца).
+ * @param ip        IP без порта.
+ * @param reason    1 - переполнение буфера, 2 - сообщение не прочиталось, 3 - неизвестное сообщение.
+ * @param detail    Имя сообщения или пояснение.
+ * @param skipped   Сколько таких событий пропущено с прошлого вызова.
+ */
+forward void ProtectCMDS_OnNetOverflow(int client, const char[] ip, int reason, const char[] detail, int skipped);
+
 public Extension __ext_protectcmds =
 {
 	name = "protectcmds",
