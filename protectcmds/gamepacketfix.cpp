@@ -48,6 +48,17 @@ CDetour *g_pProcessMessagesDetour = nullptr;
 CDetour *g_pCheckReceivingListDetour = nullptr;
 CDetour *g_pSetupDetour = nullptr;
 
+// Why a packet was refused (the second argument of ProtectCMDS_OnNetOverflow)
+#define NETBAD_OVERFLOW      1
+#define NETBAD_READ_FAILED   2
+#define NETBAD_UNKNOWN       3
+#define NETBAD_REPORT_PERIOD 10
+
+static bool g_bOverflowKick = true;
+static IForward *g_pNetOverflowForward = nullptr;
+static time_t g_tLastReport[65];
+static int g_iSkippedReports[65];
+
 ConVar *net_showfragments = nullptr;
 ConVar *sv_allowupload = nullptr;
 IFileSystem* g_pFileSystem = nullptr;
@@ -200,14 +211,53 @@ bool ProcessControlMessage( void *CNetChanThis, int cmd, bf_read &buf) {
 	return false;
 }
 
-bool ImplProcessMessages(CNetChan * NetChan, bf_read &buf) {
+// Notify mode only. The client can send bad data in every packet, so each slot reports once per period.
+static void ReportBadData(CNetChan *NetChan, INetChannelHandler *pHandler, int iReason, const char *pszDetail) {
+	if (!pHandler) return;
+
+	int iSlot = (int)(*((int*)pHandler + 3));
+	if (iSlot < 0 || iSlot > 64) return;
+
+	time_t tNow = time(nullptr);
+	if (g_tLastReport[iSlot] && tNow - g_tLastReport[iSlot] < NETBAD_REPORT_PERIOD) {
+		g_iSkippedReports[iSlot]++;
+		return;
+	}
+
+	char sIP[64];
+	UTIL_Format(sIP, sizeof(sIP), "%s", NetChan->remote_address()->ToString(true));
+
+	int iSkipped = g_iSkippedReports[iSlot];
+	g_tLastReport[iSlot] = tNow;
+	g_iSkippedReports[iSlot] = 0;
+
+	g_pSM->LogMessage(myself, "Bad net data from %s (client %d), reason %d, \"%s\": packet dropped, no kick (%d more since the last report)", sIP, iSlot + 1, iReason, pszDetail, iSkipped);
+
+	if (g_pNetOverflowForward && g_pNetOverflowForward->GetFunctionCount()) {
+		g_pNetOverflowForward->PushCell(iSlot + 1);
+		g_pNetOverflowForward->PushString(sIP);
+		g_pNetOverflowForward->PushCell(iReason);
+		g_pNetOverflowForward->PushString(pszDetail);
+		g_pNetOverflowForward->PushCell(iSkipped);
+		g_pNetOverflowForward->Execute(nullptr);
+	}
+}
+
+// pDropped is set when the data was refused in notify mode, so the caller can discard a reliable buffer
+bool ImplProcessMessages(CNetChan * NetChan, bf_read &buf, bool *pDropped = nullptr) {
 	int startbit = buf.GetNumBitsRead();
 	while ( true ) {
 		if ( buf.IsOverflowed() ) {
 			INetChannelHandler *m_MessageHandler = (reinterpret_cast<CNetChan *>(NetChan))->m_MessageHandler();	
 			//netadr_s remote_address = *(netadr_s *)( (uintptr_t)NetChan + 116 );
 			
-			if (m_MessageHandler) m_MessageHandler->ConnectionCrashed( "[ProtectCMDS] Buffer overflow in net message" );
+			if (g_bOverflowKick) {
+				if (m_MessageHandler) m_MessageHandler->ConnectionCrashed( "[ProtectCMDS] Buffer overflow in net message" );
+			}
+			else {
+				ReportBadData(NetChan, m_MessageHandler, NETBAD_OVERFLOW, "buffer overflow");
+				if (pDropped) *pDropped = true;
+			}
 
 			//ConMsg(0, "Buf overflow in buf.IsOverflowed()\n");
 			
