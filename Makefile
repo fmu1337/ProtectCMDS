@@ -65,7 +65,7 @@ ifeq "$(ENGINE)" "css34"
 	OBJECTS += protectcmds/voicefix.cpp protectcmds/filterpacket.cpp
 	OBJECTS += protectcmds/namefix.cpp protectcmds/netmessages.cpp
 	OBJECTS += protectcmds/voxelhashfix.cpp protectcmds/specgotofix.cpp
-	OBJECTS += protectcmds/vacpatch.cpp protectcmds/rcon_access.cpp
+	OBJECTS += protectcmds/vacpatch.cpp
 	OBJECTS += protectcmds/firegameeventfix.cpp protectcmds/helpers/vtfvalidator.cpp
 endif
 ifeq "$(ENGINE)" "css"
