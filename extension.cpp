@@ -299,13 +299,6 @@ void CProtectCMDS::SDK_OnAllLoaded() {
 		if (m_pVACPatch) m_pVACPatch->Load();
 		else g_pSM->LogError(myself, "VACPatch failed to load!");
 	}
-	
-	/*if (g_pSettings->GetInteger("RCONAccess", "rconaccess_enable", 1)) {
-		ConMsg(0, "rcon access load\n");
-		m_pRCONAccess = new CRCONAccess;
-		if (m_pRCONAccess) m_pRCONAccess->Load();
-		else g_pSM->LogError(myself, "RCON Access failed to load!");
-	}*/
 	#endif
 }
 
