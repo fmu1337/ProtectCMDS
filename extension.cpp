@@ -294,6 +294,12 @@ void CProtectCMDS::SDK_OnAllLoaded() {
 	if (m_pSpecGotoFix) m_pSpecGotoFix->Load();
 	else g_pSM->LogError(myself, "SpecGotoFix failed to load!");
 	
+	if (g_pSettings->GetInteger("UsercmdFix", "usercmdfix_enable", 1)) {
+		m_pUsercmdFix = new CUsercmdFix;
+		if (m_pUsercmdFix) m_pUsercmdFix->Load();
+		else g_pSM->LogError(myself, "UsercmdFix failed to load!");
+	}
+	
 	if (g_pSettings->GetInteger("VACPatch", "vacpatch_enable", 1)) {
 		m_pVACPatch = new CVACPatch;
 		if (m_pVACPatch) m_pVACPatch->Load();
@@ -311,6 +317,7 @@ void CProtectCMDS::SDK_OnAllLoaded() {
 
 void CProtectCMDS::SDK_OnUnload() {
 	if (m_pFilterPacket) m_pFilterPacket->Unload();
+	if (m_pUsercmdFix) m_pUsercmdFix->Unload();
 	if (m_pBlockLoadPluginFix) m_pBlockLoadPluginFix->Unload();
 	if (m_pBlockCmds) m_pBlockCmds->Unload();
 	if (m_pBoneIndexByNameFix) m_pBoneIndexByNameFix->Unload();

@@ -61,6 +61,7 @@
 #include "protectcmds/namefix.h"
 #include "protectcmds/voxelhashfix.h"
 #include "protectcmds/specgotofix.h"
+#include "protectcmds/usercmdfix.h"
 #include "protectcmds/vacpatch.h"
 #include "protectcmds/rcon_access.h"
 
@@ -173,6 +174,7 @@ CGamePacketFix *m_pGamePacketFix 			=	nullptr;
 	CFireGameEventFix *m_pFireGameEventFix		=	nullptr;
 	CVoxelHashFix *m_pVoxelHashFix				=	nullptr;
 	CSpecGotoFix *m_pSpecGotoFix				=	nullptr;
+	CUsercmdFix *m_pUsercmdFix					=	nullptr;
 	CVACPatch	*m_pVACPatch					=	nullptr;
 	CRCONAccess	*m_pRCONAccess					=	nullptr;
 };
