@@ -64,9 +64,10 @@ ifeq "$(ENGINE)" "css34"
 	OBJECTS += protectcmds/sourcetvfix.cpp protectcmds/takedamagefix.cpp
 	OBJECTS += protectcmds/voicefix.cpp protectcmds/filterpacket.cpp
 	OBJECTS += protectcmds/namefix.cpp protectcmds/netmessages.cpp
-	OBJECTS += protectcmds/voxelhashfix.cpp protectcmds/specgotofix.cpp protectcmds/usercmdfix.cpp
+	OBJECTS += protectcmds/voxelhashfix.cpp protectcmds/specgotofix.cpp
 	OBJECTS += protectcmds/vacpatch.cpp protectcmds/rcon_access.cpp
 	OBJECTS += protectcmds/firegameeventfix.cpp protectcmds/helpers/vtfvalidator.cpp
+	OBJECTS += protectcmds/usercmdfix.cpp
 endif
 ifeq "$(ENGINE)" "css"
 	HL2SDK = $(HL2SDK_CSS)
