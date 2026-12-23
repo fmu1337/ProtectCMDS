@@ -41,9 +41,13 @@ DETOUR_DECL_MEMBER5(ProcessUsercmds, void, UserCmdV34 *, cmds, int, numcmds, int
 				cmds[i].viewangles[j] = 0.0f;
 				iFixed++;
 			}
-			// written so that NaN fails the comparison too
-			if (!(std::fabs(cmds[i].move[j]) <= MAX_MOVE)) {
+			// cl_forwardspeed and friends are not cheat cvars, so a finite big value is limited, not dropped
+			if (!std::isfinite(cmds[i].move[j])) {
 				cmds[i].move[j] = 0.0f;
+				iFixed++;
+			}
+			else if (std::fabs(cmds[i].move[j]) > MAX_MOVE) {
+				cmds[i].move[j] = std::copysign(MAX_MOVE, cmds[i].move[j]);
 				iFixed++;
 			}
 		}
@@ -51,7 +55,7 @@ DETOUR_DECL_MEMBER5(ProcessUsercmds, void, UserCmdV34 *, cmds, int, numcmds, int
 
 	// curtime restarts on map change, hence the second condition
 	if (iFixed && (g_pGlobals->curtime >= s_fNextLog || s_fNextLog > g_pGlobals->curtime + 1.0f)) {
-		ConMsg(0, "%s zeroed %d bad usercmd values\n", g_cPrefix, iFixed);
+		ConMsg(0, "%s fixed %d bad usercmd values\n", g_cPrefix, iFixed);
 		s_fNextLog = g_pGlobals->curtime + 1.0f;
 	}
 
