@@ -43,7 +43,7 @@ int g_iUserCmds[MAXPLAYERS+1];
 SourceHook::List<BlockCommands *> m_pBlockListCmds;
 
 #ifdef ENGINE_CSS34
-#define NUM_BAD_CMDS 61
+#define NUM_BAD_CMDS 68
 char g_sBlockBadCmds[NUM_BAD_CMDS][100] = {
 	"ai_test_los", "changelevel", "cl_fullupdate", "dbghist_addline", "dbghist_dump", "drawcross", "drawline",
 	"dump_entity_sizes", "dump_globals", "dump_panels", "dump_terrain", "dumpcountedstrings", "dumpentityfactories",
@@ -55,7 +55,9 @@ char g_sBlockBadCmds[NUM_BAD_CMDS][100] = {
 	"sv_benchmark_force_start", "sv_findsoundname", "sv_soundemitter_filecheck", "sv_soundemitter_flush",
 	"sv_soundscape_printdebuginfo", "wc_update_entity", "wc_update_safe_entities", "npc_create_aimed",
 	"npc_destroy", "npc_freeze", "npc_conditions", "npc_combat", "npc_focus", "npc_enemies", "npc_bipass",
-	"npc_tasks", "npc_teleport", "npc_go"
+	"npc_tasks", "npc_teleport", "npc_go",
+	"ListServerUserMessages", "clear_debug_overlays", "scene_mem", "listRecentNPCSpeech",
+	"report_soundpatch", "ai_dump_hints", "ainet_generate_report"
 };
 #endif
 
