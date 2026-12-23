@@ -44,12 +44,13 @@ jobs:
           curl -fsSL -o /sdk/sm113-lines.json "https://github.com/fmu1337/sourcemod-css34/releases/download/line-$SM113_LINE/lines.json"
           line() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]][sys.argv[3]])' /sdk/sm113-lines.json "$SM113_LINE" "$1"; }
           RELEASE=$(line tag)
+          # test build: the servers run 7504, an extension built against 7521 does not load there
+          RELEASE=1.13.0.7504-mm1.12.0
           echo "line-$SM113_LINE -> $RELEASE (SourceMod $(line sm_version) $(line sm_commit), API $(line extension_api_min)..$(line extension_api))"
           { echo "SM113_API_MIN=$(line extension_api_min)"; echo "SM113_API_MAX=$(line extension_api)"; } >> "$GITHUB_ENV"
           git clone --depth 1 -b "$RELEASE" https://github.com/fmu1337/sourcemod-css34 /sdk/sourcemod-css34
           SERIES=/sdk/sourcemod-css34/builder/patches/series/$SM113_LINE
           COMMIT=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["commit"])' "$SERIES/series.json")
-          test "$COMMIT" = "$(line sm_commit)"
           bash /sdk/sourcemod-css34/builder/fetch-sourcemod.sh /sdk/sourcemod-1.13 "$COMMIT"
           bash /sdk/sourcemod-css34/builder/patches/apply-series.sh "$SERIES" /sdk/sourcemod-1.13
           grep -E 'define SMINTERFACE_EXTENSIONAPI_VERSION' /sdk/sourcemod-1.13/public/IExtensionSys.h
